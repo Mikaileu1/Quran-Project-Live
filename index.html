@@ -682,6 +682,23 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
       (k) => { const p = k.split(':'); return 'https://audio-cdn.tarteel.ai/quran/husaryMuallim/' + pad3(p[0]) + pad3(p[1]) + '.mp3'; }] }
   };
   const rec = () => REC[D.settings.reciter] || REC.sudais;
+  // the linked "audio" folder: pick it once and the reader plays from it, wherever this page is stored
+  let AH = null;
+  async function ahPerm(req) {
+    if (!AH) return false; if (AH.ok) return true;
+    try { let p = await AH.h.queryPermission({ mode: 'readwrite' }); if (p !== 'granted' && req) p = await AH.h.requestPermission({ mode: 'readwrite' }); AH.ok = p === 'granted'; } catch (e) {}
+    return AH.ok;
+  }
+  async function ahDir(sub, make) {
+    if (!AH.root) { try { AH.root = await AH.h.getDirectoryHandle('audio'); } catch (e) { AH.root = AH.h; } }
+    return AH.root.getDirectoryHandle(sub, { create: !!make });
+  }
+  async function ahUrl(sub, name) {
+    if (!(await ahPerm(true))) throw 0;
+    const d = await ahDir(sub), f = await (await d.getFileHandle(name)).getFile(); return URL.createObjectURL(f);
+  }
+  const ayName = (k) => { const p = k.split(':'); return pad3(p[0]) + pad3(p[1]) + '.mp3'; };
+  const nWords = (k) => words(QT.a[k]).filter((w) => !/^[\u0660-\u0669]+$/.test(w)).length;
   const SOURCES = { length: 0 };
   const srcUrl = (n, k) => { const r = rec(); if (n === 0) { const p = k.split(':'); return 'audio/' + r.dir + '/' + pad3(p[0]) + pad3(p[1]) + '.mp3'; } return r.online[n - 1](k); };
   const srcCount = () => 1 + rec().online.length;
@@ -694,7 +711,11 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   const MODES = { one: 'Play: this ayah', next: 'Play: continue', loop: 'Play: repeat ayah' };
   const fromText = () => !AU.key ? '' : AU.src === 0 ? '💽 from your computer' : '🌐 online';
   // every ayah gets a fresh player; the next one is loaded while this one plays, so it starts the moment this one ends
-  const mkAudio = (k, src) => { const a = new Audio(); a.preload = 'auto'; a._src = src; a.src = srcUrl(src, k); return a; };
+  const mkAudio = (k, src) => {
+    const a = new Audio(); a.preload = 'auto'; a._src = src;
+    if (src === 0 && AH) { ahUrl(rec().dir, ayName(k)).then((u) => { a.src = u; }).catch(() => a.dispatchEvent(new Event('error'))); return a; }
+    a.src = srcUrl(src, k); return a;
+  };
   function nextKey(k) {
     if (AU.mode === 'loop') return k;
     if (AU.mode !== 'next' || !R.view) return '';
@@ -719,7 +740,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     a.onerror = () => {
       if (tok !== AU.tok) return;
       if (AU.src + 1 < srcCount()) return play(k, AU.src + 1);
-      stopAudio(); banner('Audio did not load', 'Add the files to the audio/' + rec().dir + ' folder, or connect to the internet.'); if (R.view && tab === 'quran') drawReader();
+      stopAudio(); banner('Audio did not load', 'Download this reciter in the Offline pack, or connect to the internet.'); if (R.view && tab === 'quran') drawReader();
     };
     a.onended = () => { if (tok === AU.tok) advance(k); };
     a.onplaying = () => { if (tok !== AU.tok) return; const x = $('#auFrom'); if (x) x.textContent = fromText(); preload(k); };
@@ -736,14 +757,16 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   }
   function playWord(k, w, src) {
     stopAudio(); src = src || 0; const tok = ++WA.tok;
-    const a = new Audio(WSRC[src](k, w)); WA.el = a; R.word = k + '/' + w;
+    const a = new Audio(); WA.el = a; R.word = k + '/' + w; const viaAH = src === 0 && AH;
+    if (!viaAH) a.src = WSRC[src](k, w);
     a.onerror = () => {
       if (tok !== WA.tok) return;
       if (src + 1 < WSRC.length) return playWord(k, w, src + 1);
-      stopWord(); banner('Word audio did not load', 'It needs internet, or files like audio/words/001_001_001.mp3.'); if (R.view && tab === 'quran') drawReader();
+      stopWord(); banner('Word audio did not load', 'It needs internet, or download the word audio in the Offline pack.'); if (R.view && tab === 'quran') drawReader();
     };
     a.onended = () => { if (tok !== WA.tok) return; R.word = ''; WA.el = null; if (R.view && tab === 'quran') drawReader(); };
-    const p = a.play(); if (p) p.catch(() => {});
+    const go = () => { const p = a.play(); if (p) p.catch(() => {}); };
+    if (viaAH) ahUrl('words', pad3(k.split(':')[0]) + '_' + pad3(k.split(':')[1]) + '_' + pad3(w) + '.mp3').then((u) => { if (tok !== WA.tok) return; a.src = u; go(); }).catch(() => a.dispatchEvent(new Event('error'))); else go();
   }
   function drawReader() {
     const box = $('#qr'), q = D.quran, v = R.view; q.ah = q.ah || {};
@@ -1302,47 +1325,52 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   }
   $('#bNow').onclick = saveNow;
   $('#bRe').onclick = reconnect;
+  let hRun = false;
+  const ahName = () => AH ? AH.h.name : '';
+  async function pickAudio() {
+    if (!window.showDirectoryPicker) { banner('Not supported here', 'Use Chrome or Edge on a computer.'); return false; }
+    let h; try { h = await window.showDirectoryPicker({ mode: 'readwrite', id: 'qdtAudio' }); } catch (e) { return false; }
+    AH = { h: h, ok: true, root: null }; idb('readwrite', (st) => st.put(h, 'audio')); return true;
+  }
+  async function dl(sub, items, ui) {
+    if (hRun) { hRun = false; return; }
+    if (!AH && !(await pickAudio())) return;
+    if (!(await ahPerm(true))) { banner('Permission needed', 'Allow access to the audio folder.'); return; }
+    const dir = await ahDir(sub, true);
+    hRun = true; ui.btn.textContent = 'Stop'; let n = 0, fail = 0, i = 0; const total = items.length;
+    const have = new Set(); try { for await (const [nm] of dir.entries()) have.add(nm); } catch (e) {}
+    const upd = () => { if (!ui.txt.isConnected) return; ui.bar.style.width = (n / total * 100).toFixed(1) + '%'; ui.txt.textContent = n.toLocaleString() + ' of ' + total.toLocaleString() + (fail ? ' · ' + fail + ' failed' : ''); };
+    const one = async () => {
+      while (hRun && i < total) {
+        const it = items[i++];
+        if (have.has(it[0])) { n++; if (n % 50 === 0) upd(); continue; }
+        try { const r = await fetch(it[1]); if (!r.ok) throw 0; const b = await r.blob(), f = await dir.getFileHandle(it[0], { create: true }), w = await f.createWritable(); await w.write(b); await w.close(); n++; }
+        catch (e) { fail++; if (fail >= 8 && n === 0) { hRun = false; if (ui.txt.isConnected) ui.txt.textContent = 'The server blocked the download from this page. Try again later.'; } }
+        if (n % 5 === 0) upd();
+      }
+    };
+    await Promise.all([one(), one(), one(), one(), one(), one()]);
+    hRun = false; ui.btn.textContent = 'Download'; upd(); if (n === total) banner('Audio saved', total.toLocaleString() + ' files in audio/' + sub);
+  }
   $('#bOff').onclick = () => {
-    const ZIP = 'https://everyayah.com/data/Abdurrahmaan_As-Sudais_192kbps/000_versebyverse.zip';
-    $('#mcard').innerHTML = '<h2 style="margin-top:0">⬇ Offline pack</h2><div class="sm mu" style="margin-bottom:10px">Use the tracker with no internet at all.</div>' +
+    const row = (id, t, d) => '<div class="gl" style="grid-template-columns:1fr auto"><div><b class="t">' + t + '</b><div class="sm mu">' + d + '</div><div class="bar gold" style="margin-top:6px"><i id="' + id + 'B" style="width:0%"></i></div><div class="sm mu" id="' + id + 'T"></div></div><button class="primary" id="' + id + '">Download</button></div>';
+    $('#mcard').innerHTML = '<h2 style="margin-top:0">⬇ Offline pack</h2><div class="sm mu" style="margin-bottom:10px">Use the tracker with no internet at all. Chrome or Edge on a computer.</div>' +
       '<div class="gl" style="grid-template-columns:1fr auto"><div><b class="t">1. This page</b><div class="sm mu">Saves the tracker as one file you can keep and open anywhere.</div></div><button class="primary" id="offPage">Download page</button></div>' +
-      '<div class="gl" style="grid-template-columns:1fr auto"><div><b class="t">2. Sheikh As-Sudais audio</b><div class="sm mu">Every ayah as one zip. It is a large download, so use wifi.</div></div><button class="primary" id="offAudio">Download audio</button></div>' +
-      '<div class="gl" style="grid-template-columns:1fr auto"><div><b class="t">2b. Sheikh Al-Husary audio</b><div class="sm mu">Downloads all 6,236 ayahs straight into a folder you choose (Chrome or Edge on a computer). Put your tracker folder here and it makes audio/husary for you. You can stop and continue later.</div><div class="bar gold" style="margin-top:6px"><i id="hBar" style="width:0%"></i></div><div class="sm mu" id="hTxt"></div></div><button class="primary" id="offHus">Download</button></div>' +
-      '<div class="sm" style="margin:10px 0"><b>3. Set it up</b><br>Make a folder, and put the page in it. Next to the page make a folder <b>audio</b>, and inside that a folder <b>sudais</b>. Unzip the audio so the files sit directly in it, like <code>audio/sudais/001001.mp3</code> (or <b>husary</b> for Al-Husary). The reader plays these first and only goes online for a file that is missing. Word-by-word sounds still need internet.</div>' +
-      '<div class="row"><button id="offTest">Check my audio folder</button><span class="sm mu" id="offRes"></span><span style="flex:1"></span><button id="offClose">Close</button></div>';
-    $('#modal').classList.add('on');
+      '<div class="gl" style="grid-template-columns:1fr auto"><div><b class="t">2. Your audio folder</b><div class="sm mu" id="ahInfo"></div></div><button class="primary" id="ahPick">Choose</button></div>' +
+      '<div class="sm mu" style="margin:6px 0 2px">3. Download what you want. It saves into that folder and the reader plays from it.</div>' +
+      row('dS', 'Sheikh As-Sudais', '6,236 ayahs') + row('dH', 'Sheikh Al-Husary (Muallim)', '6,236 ayahs') + row('dW', 'Word by word sounds', 'About 77,000 small files, so it takes a while. You can stop and continue.') +
+      '<div class="row"><span style="flex:1"></span><button id="offClose">Close</button></div>';
+    const info = () => { $('#ahInfo').textContent = AH ? '✓ Linked: ' + ahName() + '. Audio plays from here.' : 'Make a folder called audio anywhere, then choose it. Nothing else to set up.'; $('#ahPick').textContent = AH ? 'Change' : 'Choose'; };
+    info(); $('#modal').classList.add('on');
     $('#offClose').onclick = () => $('#modal').classList.remove('on');
-    $('#offAudio').onclick = () => { window.open(ZIP, '_blank', 'noopener'); banner('Audio download started', 'When it finishes, unzip it into audio/sudais next to the page.'); };
-    let hRun = false;
-    $('#offHus').onclick = async () => {
-      if (hRun) { hRun = false; $('#offHus').textContent = 'Download'; return; }
-      if (!window.showDirectoryPicker) { banner('Not supported here', 'Use Chrome or Edge on a computer.'); return; }
-      let root; try { root = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { return; }
-      const au = await root.getDirectoryHandle('audio', { create: true }), dir = await au.getDirectoryHandle('husary', { create: true });
-      hRun = true; $('#offHus').textContent = 'Stop'; let n = 0, fail = 0, i = 0; const total = QK.length, t = $('#hTxt'), bar = $('#hBar');
-      const have = new Set(); try { for await (const [nm] of dir.entries()) have.add(nm); } catch (e) {}
-      const upd = () => { if (!$('#hTxt')) return; bar.style.width = (n / total * 100).toFixed(1) + '%'; t.textContent = n + ' of ' + total + ' ayahs' + (fail ? ' · ' + fail + ' failed' : ''); };
-      const one = async () => {
-        while (hRun && i < total) {
-          const k = QK[i++], nm = pad3(k.split(':')[0]) + pad3(k.split(':')[1]) + '.mp3';
-          if (have.has(nm)) { n++; upd(); continue; }
-          try {
-            const r = await fetch('https://audio-cdn.tarteel.ai/quran/husaryMuallim/' + nm); if (!r.ok) throw 0;
-            const buf = await r.blob(), f = await dir.getFileHandle(nm, { create: true }), w = await f.createWritable(); await w.write(buf); await w.close(); n++;
-          } catch (e) { fail++; if (fail >= 8 && n === 0) { hRun = false; if ($('#hTxt')) t.textContent = 'The server blocked the download from this page. Try again later.'; } }
-          upd();
-        }
-      };
-      await Promise.all([one(), one(), one(), one()]);
-      hRun = false; if ($('#offHus')) $('#offHus').textContent = 'Download'; if (n === total) banner('Al-Husary audio saved', total + ' ayahs in audio/husary'); upd();
-    };
+    $('#ahPick').onclick = async () => { if (await pickAudio()) info(); };
+    const ui = (id) => ({ btn: $('#' + id), bar: $('#' + id + 'B'), txt: $('#' + id + 'T') });
+    $('#dS').onclick = () => dl('sudais', QK.map((k) => [ayName(k), 'https://everyayah.com/data/Abdurrahmaan_As-Sudais_192kbps/' + ayName(k)]), ui('dS'));
+    $('#dH').onclick = () => dl('husary', QK.map((k) => [ayName(k), 'https://audio-cdn.tarteel.ai/quran/husaryMuallim/' + ayName(k)]), ui('dH'));
+    $('#dW').onclick = () => { const L = []; QK.forEach((k) => { const p = k.split(':'), c = nWords(k); for (let w = 1; w <= c; w++) { const nm = pad3(p[0]) + '_' + pad3(p[1]) + '_' + pad3(w) + '.mp3'; L.push([nm, 'https://audio.qurancdn.com/wbw/' + nm]); } }); dl('words', L, ui('dW')); };
     $('#offPage').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([SRC], { type: 'text/html' })); a.download = 'quran-dhikr-tracker.html'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
-    $('#offTest').onclick = () => {
-      const out = $('#offRes'), au = new Audio(); out.textContent = 'Checking…'; let done = false;
-      const fin = (ok) => { if (done) return; done = true; out.textContent = ok ? '✓ Found audio/' + rec().dir + '/001001.mp3. Offline audio works.' : '✗ Not found next to this page. Check the folder names.'; au.src = ''; };
-      au.onloadedmetadata = () => fin(true); au.onerror = () => fin(false); setTimeout(() => fin(false), 4000); au.preload = 'metadata'; au.src = 'audio/' + rec().dir + '/001001.mp3';
-    };
   };
+  idb('readonly', (st) => st.get('audio')).then((h) => { if (h) { AH = { h: h, ok: false, root: null }; ahPerm(false); } });
   $('#bUnlink').onclick = () => { setLink(null); banner('Unlinked', 'The file is kept. Changes are no longer saved to it.'); };
   showLink();
   if (canLink) { $('#bOpen').onclick = openLinked; idb('readonly', (s) => s.get('file')).then((h) => { if (h && !link) link = h; return idb('readonly', (s) => s.get('last')); }).then((l) => { if (l) last = l; else if (link) last = link; showLink(); }); }
