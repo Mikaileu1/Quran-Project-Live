@@ -244,6 +244,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
 .pg-stats{margin-bottom:14px}.pg-stats .pg-tile .v{font-size:1.5rem}.pg-tile small{display:block;color:var(--mu);font-size:.75rem;margin-top:2px}
 .pg-trio{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
 .more{margin-top:10px}.more summary{cursor:pointer;color:var(--mu);font-weight:700;padding:6px 0}.more[open] summary{color:var(--tx)}
+.qr .a.rs{background:rgba(124,192,255,.4);box-shadow:inset 0 -3px 0 #7cc0ff}.qr .a.rr{background:rgba(124,192,255,.18)}.qr .wbw .a.rs .wd{background:rgba(124,192,255,.35);border-color:#7cc0ff}.qr .wbw .a.rr .wd{background:rgba(124,192,255,.16)}
 </style>
 </head>
 <body>
@@ -457,6 +458,23 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     const v = R.view, q = D.quran, keys = v ? v.keys : QK, label = !v ? 'the Quran' : v.type === 's' ? 'this surah' : v.type === 'j' ? 'this juz' : 'this page';
     const n = keys.filter((k) => q.ah[k]).length, t = keys.length, all = Object.keys(q.ah).length;
     return '<div class="sm" style="margin:12px 0 4px"><b>🧠 Memorized in ' + label + ': ' + n + ' of ' + t + ' ayahs</b> · ' + all + ' of 6,236 in total · ' + memOn(today()) + ' today</div><div class="bar gold"><i style="width:' + (t ? n / t * 100 : 0).toFixed(1) + '%"></i></div>';
+  }
+  // start / finish reading: tap an ayah, Start; tap the ayah where you stop, Finish
+  function rsCls(k) {
+    const st = D.quran.rstart; if (!st || !(st in QI)) return '';
+    if (k === st) return ' rs';
+    return R.sel && QI[R.sel] > QI[st] && QI[k] > QI[st] && QI[k] <= QI[R.sel] ? ' rr' : '';
+  }
+  function rsInfo() {
+    const st = D.quran.rstart; if (!st || !(st in QI)) return '';
+    return '<div class="sm" style="margin:10px 0;padding:8px 12px;border-radius:12px;border:1px solid #4a7fa8;background:rgba(124,192,255,.1)">📖 <b>Reading from ' + esc(ref(st)) + '</b> · tap the ayah where you stop, then press Finish.</div>';
+  }
+  function readBtns(s) {
+    const st = D.quran.rstart, ok = st && st in QI;
+    if (!ok) return btn('data-rstart', '📖 Start reading here');
+    if (s === st) return '<span class="mu sm">Tap where you finish</span>' + btn('data-rcancel', '✕ Cancel start');
+    if (QI[s] > QI[st]) return '<button class="primary" data-rfin>✓ I finished here · ' + (QI[s] - QI[st] + 1) + ' ayahs</button>' + btn('data-rcancel', '✕ Cancel start');
+    return btn('data-rstart', '📖 Start here instead') + btn('data-rcancel', '✕ Cancel start');
   }
   function logAyahs(n, note) {
     n = Math.floor(n); const from = nextIdx(); if (!(n > 0) || from >= QK.length) return false;
@@ -722,7 +740,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
       if (pages.indexOf(R.pg) < 0) R.pg = pages[0];
       const flip = R.flip && pages.length > 1, at = pages.indexOf(R.pg);
       let h = '';
-      v.keys.forEach((k, i) => { const n = QP[QI[k]]; if (flip && n !== R.pg) return; if (v.type !== 'p' && !flip && (i === 0 || QP[QI[v.keys[i - 1]]] !== n)) h += '<div class="newpage"><span>Page ' + n + '</span></div>'; const p = k.split(':').map(Number); if (p[1] === 1) { h += '<h3>' + QT.s[p[0] - 1][1] + '</h3>'; if (QT.s[p[0] - 1][3]) h += '<p class="bism">' + QT.a['1:1'].replace(/\s*\u0661$/, '') + '</p>'; } h += '<span class="a' + (q.ah[k] ? ' hz' : '') + (k === q.mark ? ' mk' : '') + (k === R.sel ? ' sel' : '') + (QP[QI[k]] === q.page && QI[k] < nextIdx() ? ' done' : '') + '" data-ra="' + k + '">' + (R.wbw ? byWord(QT.a[k], k) : marked(QT.a[k])) + '</span> '; });
+      v.keys.forEach((k, i) => { const n = QP[QI[k]]; if (flip && n !== R.pg) return; if (v.type !== 'p' && !flip && (i === 0 || QP[QI[v.keys[i - 1]]] !== n)) h += '<div class="newpage"><span>Page ' + n + '</span></div>'; const p = k.split(':').map(Number); if (p[1] === 1) { h += '<h3>' + QT.s[p[0] - 1][1] + '</h3>'; if (QT.s[p[0] - 1][3]) h += '<p class="bism">' + QT.a['1:1'].replace(/\s*\u0661$/, '') + '</p>'; } h += (k === '1:1' ? '<div class="bism">' : '') + '<span class="a' + (q.ah[k] ? ' hz' : '') + (k === q.mark ? ' mk' : '') + (k === R.sel ? ' sel' : '') + rsCls(k) + (QP[QI[k]] === q.page && QI[k] < nextIdx() ? ' done' : '') + '" data-ra="' + k + '">' + (R.wbw ? byWord(QT.a[k], k) : marked(QT.a[k])) + '</span> ' + (k === '1:1' ? '</div>' : ''); });
       const turner = flip ? '<div class="turn" dir="ltr"><button class="primary" data-rflip="1"' + (at === pages.length - 1 ? ' disabled' : '') + '>◀ Next page</button><b>Page ' + R.pg + '<small>' + (at + 1) + ' of ' + pages.length + ' in this ' + (v.type === 's' ? 'surah' : 'juz') + '</small></b><button data-rflip="-1"' + (at === 0 ? ' disabled' : '') + '>Previous page ▶</button></div>' : '';
       const max = v.type === 's' ? 114 : v.type === 'j' ? 30 : PAGES;
       const unit = v.type === 's' ? 'surah' : v.type === 'j' ? 'juz' : 'page';
@@ -733,8 +751,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
       const s = R.sel;
       box.innerHTML = '<div class="card"><h2><span>' + esc(v.title) + '</span><button data-rback>← Back</button></h2><div class="row">' + btn('data-rtj', 'Tajweed colors: ' + (R.tj ? 'on' : 'off')) + btn('data-rwbw', 'Word by word: ' + (R.wbw ? 'on' : 'off'), R.wbw) + (R.wbw ? btn('data-rtapw', 'Tap a word: ' + (R.tapWord ? 'plays the word' : 'plays the ayah')) : '') + btn('data-rhide', R.hide ? 'Show text' : 'Memorize mode: hide text') + '</div><div class="sm mu">Tap any ayah to hear it (Sheikh As-Sudais; offline if the audio folder is set up). Underlined ayahs are memorized.</div>' +
         (v.type !== 'p' ? '<div class="row">' + btn('data-rlayout', 'Layout: ' + (R.flip ? 'turn pages ⇠' : 'scroll down')) + '</div>' : '') + turner +
-        '<div class="text ar' + (flip ? ' sheet' + (R.anim ? ' in' + R.anim : '') : '') + (R.wbw ? ' wbw' : '') + (R.tj ? ' tj' : '') + (R.hide ? ' hide' : '') + '" lang="ar">' + h + '</div>' + turner + foot + progressHtml() + memBar() +
-        (s ? '<div class="pick row"><b>' + esc(ref(s)) + '</b><span class="mu sm">page ' + QP[QI[s]] + '</span>' + btn('data-rplay', AU.key === s ? '⏸ Pause' : '▶ Play') + btn('data-rmode', MODES[AU.mode]) + '<span class="mu sm" id="auFrom">' + fromText() + '</span>' + '' + btn('data-rupto', QI[s] >= nextIdx() && QI[s] <= QP.lastIndexOf(Math.min(PAGES, q.page + 1)) ? '📖 I read up to here' : '📖 I read this ayah only') + btn('data-rsave', '🔖 Bookmark ayah') + '<button class="primary" data-rhz>' + (q.ah[s] ? '✓ Memorized · tap to undo' : '🧠 I memorized this ayah') + '</button>' + btn('data-rpg="' + QP[QI[s]] + '"', 'Open page') + '</div>' : '') + '</div>';
+        '<div class="text ar' + (flip ? ' sheet' + (R.anim ? ' in' + R.anim : '') : '') + (R.wbw ? ' wbw' : '') + (R.tj ? ' tj' : '') + (R.hide ? ' hide' : '') + '" lang="ar">' + h + '</div>' + turner + foot + rsInfo() + progressHtml() + memBar() +
+        (s ? '<div class="pick row"><b>' + esc(ref(s)) + '</b><span class="mu sm">page ' + QP[QI[s]] + '</span>' + btn('data-rplay', AU.key === s ? '⏸ Pause' : '▶ Play') + btn('data-rmode', MODES[AU.mode]) + '<span class="mu sm" id="auFrom">' + fromText() + '</span>' + '' + readBtns(s) + btn('data-rsave', '🔖 Bookmark ayah') + '<button class="primary" data-rhz>' + (q.ah[s] ? '✓ Memorized · tap to undo' : '🧠 I memorized this ayah') + '</button>' + btn('data-rpg="' + QP[QI[s]] + '"', 'Open page') + '</div>' : '') + '</div>';
       R.anim = '';
       return;
     }
@@ -780,6 +798,9 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     else if ('rtapw' in d) { R.tapWord = !R.tapWord; keep('qdtTapWord', R.tapWord); stopAudio(); }
     else if ('rwbw' in d) { R.wbw = !R.wbw; keep('qdtWbw', R.wbw); }
     else if ('rhide' in d) { stopAudio(); R.hide = !R.hide; R.sel = ''; }
+    else if ('rstart' in d) { q.rstart = R.sel; save(); }
+    else if ('rcancel' in d) { q.rstart = ''; save(); }
+    else if ('rfin' in d) { const st = q.rstart; if (st in QI && QI[R.sel] > QI[st] && readUpTo(R.sel, '', st, true)) { q.rstart = ''; save(); stopAudio(); R.sel = ''; render(); } }
     else if ('rupto' in d) { if (QI[R.sel] >= nextIdx() && QI[R.sel] <= QP.lastIndexOf(Math.min(PAGES, q.page + 1)) ? readUpTo(R.sel, '', undefined, true) : readUpTo(R.sel, '', R.sel, true)) { stopAudio(); R.sel = ''; render(); } }
     else if ('raundo' in d) { undoAyahs(); render(); }
     else if ('rsave' in d) { q.mark = R.sel; save(); }
