@@ -245,6 +245,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
 .pg-trio{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
 .more{margin-top:10px}.more summary{cursor:pointer;color:var(--mu);font-weight:700;padding:6px 0}.more[open] summary{color:var(--tx)}
 .qr .a.rs{background:rgba(124,192,255,.4);box-shadow:inset 0 -3px 0 #7cc0ff}.qr .a.rr{background:rgba(124,192,255,.18)}.qr .wbw .a.rs .wd{background:rgba(124,192,255,.35);border-color:#7cc0ff}.qr .wbw .a.rr .wd{background:rgba(124,192,255,.16)}
+.qr .arch.md{border-color:var(--gold);background:linear-gradient(180deg,rgba(231,196,106,.18),rgba(20,60,45,.6))}.qr .arch .mem{color:#f3d98a;font-weight:700}.qr .arch .mbar{width:70%;height:5px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:2px}.qr .arch .mbar i{display:block;height:100%;background:var(--gold)}
 </style>
 </head>
 <body>
@@ -299,7 +300,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   const fmt = (n) => Math.round(n).toLocaleString();
   function defaults() {
     return { app: 'qdt', v: 1,
-      settings: { pageGoal: 5, dhikrGoal: 300, haptics: true, remind: { on: false, times: ['05:30', '18:00'], fired: {} } },
+      settings: { ayahGoal: 20, dhikrGoal: 300, haptics: true, remind: { on: false, times: ['05:30', '18:00'], fired: {} } },
       quran: { page: 1, khatams: 0, log: [], read: {}, hifz: {}, ah: {}, ahAt: {} },
       dhikr: { list: DEF_DHIKR.map(d => Object.assign({}, d)), counts: {}, active: 'sub', last: null },
       check: { items: DEF_CHECK.map((l) => ({ id: uid('c'), label: l })), days: {} }, goals: [] };
@@ -308,13 +309,18 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     const d = defaults();
     if (!o || typeof o !== 'object') return d;
     const m = (a, b) => Object.assign(a, b && typeof b === 'object' ? b : {});
-    m(d.settings, o.settings); d.settings.remind = m({ on: false, times: ['05:30', '18:00'], fired: {} }, (o.settings || {}).remind);
+    m(d.settings, o.settings); if (!(o.settings && o.settings.ayahGoal > 0)) d.settings.ayahGoal = Math.max(5, Math.round(((o.settings && o.settings.pageGoal) || 2) * 10)); delete d.settings.pageGoal; d.settings.remind = m({ on: false, times: ['05:30', '18:00'], fired: {} }, (o.settings || {}).remind);
     if (o.quran) { m(d.quran, o.quran); if (!Array.isArray(d.quran.log)) d.quran.log = []; }
     if (o.dhikr) { m(d.dhikr, o.dhikr); if (!Array.isArray(d.dhikr.list) || !d.dhikr.list.length) d.dhikr.list = DEF_DHIKR.map(x => Object.assign({}, x)); }
     if (o.check) { m(d.check, o.check); if (!Array.isArray(d.check.items)) d.check.items = []; }
     ['ah', 'ahAt', 'read', 'hifz'].forEach((f) => { if (!d.quran[f] || typeof d.quran[f] !== 'object' || Array.isArray(d.quran[f])) d.quran[f] = {}; });
     if (Array.isArray(o.goals)) d.goals = o.goals.filter((g) => g && g.id && g.target > 0 && g.days > 0);
     d.quran.page = Math.min(PAGES, Math.max(1, Math.floor(Number(d.quran.page) || 1)));
+    d.goals.forEach((g) => { if (g.u === 'a') return; g.u = 'a';
+      const pi = (p) => { const i = QP.findIndex((x) => x >= p); return i < 0 ? 6236 : i; };
+      if (g.type === 'khatam') g.target = Math.max(1, Math.round(g.target * 10.3)); else if (g.type === 'pages') g.target = Math.max(1, Math.round(g.target * 10.3));
+      else if (g.type === 'juz') g.target = Math.max(1, pi(JUZ[g.ref] || PAGES + 1) - pi(JUZ[g.ref - 1])); else if (g.type === 'surah' && QT.s[g.ref - 1]) g.target = QT.s[g.ref - 1][2];
+      if (g.type === 'pages') g.title = 'Read ' + g.target + ' ayahs'; });
     return d;
   }
   let D;
@@ -338,7 +344,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     return isFinite(total) ? Math.floor(total) : null;
   }
   const PSZ = {}; 
-  const pagesOn = (k) => Math.round((readMap()[k] || 0) * 100) / 100;
+  const pagesOn = (k) => Math.round(readMap()[k] || 0);
+  const remAy = () => { const i = QP.findIndex((x) => x >= D.quran.page); return 6236 - (i < 0 ? 6236 : i); };
   const dhikrOnBy = (k) => D.dhikr.counts[k] || {};
   const dhikrOn = (k) => Object.keys(dhikrOnBy(k)).reduce((a, i) => a + dhikrOnBy(k)[i], 0);
   let mdC = null;
@@ -355,11 +362,10 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     if (rpC && rpC.d === D && rpC.k === key) return rpC.m;
     const m = {}, linked = {};
     (q.ayLog || []).forEach((e) => {
-      if (e.pid) linked[e.pid] = 1; let f = 0;
-      if (e.to in QI) { const hi = QI[e.to]; for (let i = Math.max(0, hi - e.n + 1); i <= hi; i++) f += 1 / pageSize(i); } else f = e.n / 12;
-      const k = dk(e.at); m[k] = (m[k] || 0) + f;
+      if (e.pid) linked[e.pid] = 1;
+      const k = dk(e.at); m[k] = (m[k] || 0) + e.n;
     });
-    q.log.forEach((e) => { if (!linked[e.id]) { const k = dk(e.at); m[k] = (m[k] || 0) + e.pages; } });
+    q.log.forEach((e) => { if (!linked[e.id]) { const k = dk(e.at); m[k] = (m[k] || 0) + Math.round(e.pages * 10); } });
     rpC = { d: D, k: key, m: m }; return m;
   }
   const memOn = (k) => memMap()[k] || 0;
@@ -421,7 +427,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   const surahView = (n) => ({ type: 's', n: n, title: n + '. ' + SURAHS[n - 1][0], keys: rKeys({ [n]: '1-' + QT.s[n - 1][2] }) });
   const juzView = (n) => ({ type: 'j', n: n, title: 'Juz ' + n, keys: rKeys(QT.j[n - 1]) });
   const pageView = (n) => ({ type: 'p', n: n, title: 'Page ' + n + ' of ' + PAGES, keys: QK.filter((k, i) => QP[i] === n) });
-  const card = (n) => { const s = QT.s[n - 1]; return '<button class="arch" data-rs="' + n + '"><span class="num">۞ ' + n + '</span><span class="ar" lang="ar">' + s[1] + '</span><b>' + esc(s[0]) + '</b><small>' + M[n - 1] + '</small><small>' + s[2] + ' ayahs' + '</small></button>'; };
+  const card = (n) => { const s = QT.s[n - 1], mc = surMem(n), full = mc === s[2], rd = D.quran.read[n]; return '<button class="arch' + (full ? ' md' : '') + '" data-rs="' + n + '"><span class="num">۞ ' + n + (rd ? ' · ✓ read' : '') + '</span><span class="ar" lang="ar">' + s[1] + '</span><b>' + esc(s[0]) + '</b><small>' + M[n - 1] + '</small><small>' + s[2] + ' ayahs' + '</small>' + (mc ? '<small class="mem">🧠 ' + (full ? 'memorized' : mc + ' of ' + s[2] + ' memorized') + '</small><span class="mbar"><i style="width:' + (mc / s[2] * 100).toFixed(0) + '%"></i></span>' : '') + '</button>'; };
   function juzPath(j) {
     const m = QT.j[j - 1], list = Object.keys(m).map(Number); if (!R.asc) list.reverse();
     return '<div class="head"><h2 style="justify-content:center">Juz ' + j + '</h2><button class="primary" data-rj="' + j + '">Read this juz</button></div><div class="path">' + list.map((n) => { const s = QT.s[n - 1], p = m[n].split('-').map(Number), tot = p[1] - p[0] + 1; let mc = 0; for (let a = p[0]; a <= p[1]; a++) if (D.quran.ah[n + ':' + a]) mc++; return '<button class="stop" data-rk="' + n + ':' + p[0] + '"><b>' + n + ' · ' + esc(s[0]) + '</b><span class="ar" lang="ar">' + s[1] + '</span><small>Ayahs ' + p[0] + '–' + p[1] + ' of ' + s[2] + '</small><small>🧠 ' + mc + ' of ' + tot + ' memorized</small><span class="span"><i style="left:0;width:' + (mc / tot * 100).toFixed(1) + '%;min-width:0;background:var(--gold)"></i></span></button>'; }).join('') + '</div>';
@@ -563,7 +569,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   function rangeLines(rs) { return rs.slice(0, 4).map((x) => '<small style="color:var(--tx)">' + rangeText(x) + '</small>').join('') + (rs.length > 4 ? '<small>+' + (rs.length - 4) + ' more</small>' : ''); }
   function todayLine(kind) {
     const rs = kind === 'r' ? readRanges(today()) : memRanges(today()), shown = rs.slice(0, 2).map(rangeText);
-    if (kind === 'r') { const pl = D.quran.log.filter((e) => dk(e.at) === today() && !(D.quran.ayLog || []).some((x) => x.pid === e.id)).reduce((a, e) => a + e.pages, 0); if (pl) shown.push(pl + ' page' + (pl === 1 ? '' : 's') + ' logged'); }
+    if (kind === 'r') { const pl = D.quran.log.filter((e) => dk(e.at) === today() && !(D.quran.ayLog || []).some((x) => x.pid === e.id)).reduce((a, e) => a + Math.round(e.pages * 10), 0); if (pl) shown.push(pl + ' ayahs logged'); }
     return shown.length ? shown.join(' · ') + (rs.length > 2 ? ' · +' + (rs.length - 2) + ' more' : '') : '<span class="mu">nothing yet</span>';
   }
   function markSurahMem(n, on) { const c = setMem(surKeys(n), on); banner(on ? 'Surah memorized' : 'Memorized removed', SURAHS[n - 1][0] + (c ? ' · ' + c + ' ayah' + (c === 1 ? '' : 's') + (on ? ' counted today' : '') : ' · already up to date')); }
@@ -597,12 +603,12 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     return out;
   }
   // goals: finish something in a fixed number of days
-  const GT = [['khatam', 'Finish the Quran'], ['juz', 'Read a juz'], ['surah', 'Read a surah'], ['pages', 'Read a number of pages'], ['mem', 'Memorize ayahs'], ['msurah', 'Memorize a surah']];
+  const GT = [['khatam', 'Finish the Quran'], ['juz', 'Read a juz'], ['surah', 'Read a surah'], ['pages', 'Read a number of ayahs'], ['mem', 'Memorize ayahs'], ['msurah', 'Memorize a surah']];
   let gDraft = { type: 'khatam', days: '', n: '', ref: '1' };
   const daysBetween = (a, b) => Math.round((keyDate(b) - keyDate(a)) / DAY);
   const nz = (n, u) => u === 'ayahs' ? String(Math.ceil(n - 1e-9)) : String(Math.ceil(n * 10 - 1e-9) / 10).replace(/\.0$/, '');
   function goalCalc(g, m) {
-    const td = today(), f = g.type === 'mem' ? 'm' : 'p', unit = g.type === 'mem' || g.type === 'msurah' ? 'ayahs' : 'pages', endK = g.doneAt || td;
+    const td = today(), f = g.type === 'mem' ? 'm' : 'p', unit = 'ayahs', endK = g.doneAt || td;
     let done = 0, tdAmt = 0;
     if (g.type === 'msurah') { done = Math.max(0, surMem(g.ref) - (g.base || 0)); tdAmt = surKeys(g.ref).filter((k) => D.quran.ahAt[k] && dk(D.quran.ahAt[k]) === td).length; }
     else { Object.keys(m).forEach((k) => { if (k >= g.start && k <= endK) done += m[k][f] || 0; }); tdAmt = (m[td] && m[td][f]) || 0; }
@@ -618,14 +624,14 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   }
   function newGoal(type, days, o) {
     const q = D.quran; o = o || {}; let target = 0, ref = o.ref || 0, title = '', base = 0;
-    if (type === 'khatam') { target = PAGES - q.page + 1; title = 'Finish the Quran'; }
-    else if (type === 'juz') { const j = +ref; target = (JUZ[j] || PAGES + 1) - JUZ[j - 1]; title = 'Read Juz ' + j; }
-    else if (type === 'surah') { const n = +ref; target = QP[QI[n + ':' + QT.s[n - 1][2]]] - QP[QI[n + ':1']] + 1; title = 'Read ' + SURAHS[n - 1][0]; }
-    else if (type === 'pages') { target = Math.floor(+o.n); title = 'Read ' + target + ' pages'; }
+    if (type === 'khatam') { target = remAy(); title = 'Finish the Quran'; }
+    else if (type === 'juz') { const j = +ref; const pi = (p) => { const i = QP.findIndex((x) => x >= p); return i < 0 ? 6236 : i; }; target = pi(JUZ[j] || PAGES + 1) - pi(JUZ[j - 1]); title = 'Read Juz ' + j; }
+    else if (type === 'surah') { const n = +ref; target = QT.s[n - 1][2]; title = 'Read ' + SURAHS[n - 1][0]; }
+    else if (type === 'pages') { target = Math.floor(+o.n); title = 'Read ' + target + ' ayahs'; }
     else if (type === 'mem') { target = Math.floor(+o.n); title = 'Memorize ' + target + ' ayahs'; }
     else if (type === 'msurah') { const n = +ref; base = surMem(n); target = QT.s[n - 1][2] - base; title = 'Memorize ' + SURAHS[n - 1][0]; }
     if (!(target > 0)) return null;
-    const g = { id: uid('g'), type: type, title: title, target: target, days: days, start: today(), ref: +ref || 0, base: base, doneAt: '' };
+    const g = { id: uid('g'), type: type, title: title, target: target, days: days, start: today(), u: 'a', ref: +ref || 0, base: base, doneAt: '' };
     D.goals.push(g); save(); return g;
   }
   function goalRow(g, c, del) {
@@ -642,16 +648,16 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     if (full) {
       const t = gDraft.type;
       h += '<div class="gform"><select id="gType">' + GT.map((x) => '<option value="' + x[0] + '"' + (x[0] === t ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select>' +
-        (t === 'juz' ? '<select id="gRef">' + JUZ.map((p, i) => '<option value="' + (i + 1) + '"' + (+gDraft.ref === i + 1 ? ' selected' : '') + '>Juz ' + (i + 1) + '</option>').join('') + '</select>' : t === 'surah' || t === 'msurah' ? '<select id="gRef">' + SURAHS.map((s, i) => '<option value="' + (i + 1) + '"' + (+gDraft.ref === i + 1 ? ' selected' : '') + '>' + (i + 1) + '. ' + esc(s[0]) + '</option>').join('') + '</select>' : t === 'pages' || t === 'mem' ? '<input id="gN" inputmode="numeric" style="max-width:100px" placeholder="' + (t === 'mem' ? 'ayahs' : 'pages') + '" value="' + esc(gDraft.n) + '">' : '') +
+        (t === 'juz' ? '<select id="gRef">' + JUZ.map((p, i) => '<option value="' + (i + 1) + '"' + (+gDraft.ref === i + 1 ? ' selected' : '') + '>Juz ' + (i + 1) + '</option>').join('') + '</select>' : t === 'surah' || t === 'msurah' ? '<select id="gRef">' + SURAHS.map((s, i) => '<option value="' + (i + 1) + '"' + (+gDraft.ref === i + 1 ? ' selected' : '') + '>' + (i + 1) + '. ' + esc(s[0]) + '</option>').join('') + '</select>' : t === 'pages' || t === 'mem' ? '<input id="gN" inputmode="numeric" style="max-width:100px" placeholder="' + 'ayahs' + '" value="' + esc(gDraft.n) + '">' : '') +
         '<span class="mu sm">in</span><input id="gDays" inputmode="numeric" style="max-width:80px;min-width:60px" placeholder="days" value="' + esc(gDraft.days) + '"><span class="mu sm">days</span><button class="primary" id="gAdd">🎯 Create goal</button></div>' +
-        '<div class="sm mu" style="margin-top:6px">Progress comes from what you log: pages, ayahs, surahs read and memorized.</div>';
+        '<div class="sm mu" style="margin-top:6px">Progress comes from what you read and memorize in the Quran tab: ayahs, surahs read and memorized.</div>';
     }
     return h + '</div>';
   }
   function planHtml(dn) {
-    const need = (PAGES - D.quran.page + 1) / dn;
-    return 'Read <b>' + need.toFixed(1) + ' pages/day</b> (about ' + Math.ceil(need) + ') to finish by ' + new Date(Date.now() + dn * DAY).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + '.' +
-      '<div class="row"><button class="primary" data-mkgoal="' + dn + '">🎯 Save as goal</button><button data-usedaily="' + Math.ceil(need) + '">Use ' + Math.ceil(need) + ' pages as my daily goal</button></div>';
+    const need = remAy() / dn;
+    return 'Read <b>' + Math.ceil(need) + ' ayahs/day</b> to finish by ' + new Date(Date.now() + dn * DAY).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + '.' +
+      '<div class="row"><button class="primary" data-mkgoal="' + dn + '">🎯 Save as goal</button><button data-usedaily="' + Math.ceil(need) + '">Use ' + Math.ceil(need) + ' ayahs as my daily goal</button></div>';
   }
   // split an ayah into words, keeping tajweed tags balanced inside each word
   function words(html) {
@@ -846,7 +852,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   }
   const dhikrTotalFor = (id, k) => (dhikrOnBy(k || today())[id] || 0);
   const lifetimeDhikr = () => Object.keys(D.dhikr.counts).reduce((a, k) => a + dhikrOn(k), 0);
-  const lifetimePages = () => Math.round(Object.keys(readMap()).reduce((a, k) => a + readMap()[k], 0) * 10) / 10;
+  const lifetimePages = () => Math.round(Object.keys(readMap()).reduce((a, k) => a + readMap()[k], 0));
 
   // ---------- render: today ----------
   function viewToday() {
@@ -855,7 +861,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     const act = D.dhikr.list.find(d => d.id === D.dhikr.active) || D.dhikr.list[0];
     $('#p_today').innerHTML =
       '<div class="grid g4">' +
-      '<div class="card stat">' + ring(pg / s.pageGoal, '#e7c46a', 70, Math.round(pg / s.pageGoal * 100) + '%') + '<div><div class="k">Quran today</div><div class="v">' + ayahsOn(today()) + '<small style="font-size:.8rem;font-weight:600"> ayahs read</small></div><div class="s">📖 ' + todayLine('r') + '<br>🧠 ' + todayLine('m') + '</div></div></div>' +
+      '<div class="card stat">' + ring(pg / s.ayahGoal, '#e7c46a', 70, Math.round(pg / s.ayahGoal * 100) + '%') + '<div><div class="k">Quran today</div><div class="v">' + pagesOn(today()) + '<small style="font-size:.8rem;font-weight:600"> ayahs read</small></div><div class="s">📖 ' + todayLine('r') + '<br>🧠 ' + todayLine('m') + '</div></div></div>' +
       '<div class="card stat">' + ring(dh / s.dhikrGoal, '#2fbf8f', 70, Math.min(100, Math.round(dh / s.dhikrGoal * 100)) + '%') + '<div><div class="k">Dhikr today</div><div class="v">' + fmt(dh) + '</div><div class="s">goal ' + fmt(s.dhikrGoal) + '</div></div></div>' +
       '<div class="card stat">' + ring(Math.min(1, streak() / 30), '#e58aa0', 70, '🔥') + '<div><div class="k">Streak</div><div class="v">' + streak() + '</div><div class="s">days · best ' + bestStreak() + '</div></div></div>' +
       '<div class="card stat">' + ring((q.page - 1) / PAGES, '#7cc0ff', 70, Math.round((q.page - 1) / PAGES * 100) + '%') + '<div><div class="k">Khatam</div><div class="v">p. ' + q.page + '</div><div class="s">' + (function () { const h = here(); return esc(SURAHS[h.n - 1][0]) + ' · ayah ' + h.a + ' of ' + h.tot + '<br>Juz ' + h.juz + ' · surah is in ' + h.span + '<br>' + q.khatams + ' khatam' + (q.khatams === 1 ? '' : 's') + ' completed'; })() + '</div></div></div></div>' +
@@ -872,7 +878,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
 
   // ---------- render: quran ----------
   function viewQuran() {
-    const q = D.quran, avg = avgPages(14), remain = PAGES - q.page + 1, eta = avg > 0 ? Math.ceil(remain / avg) : null;
+    const q = D.quran, avg = avgPages(14), remain = remAy(), eta = avg > 0 ? Math.ceil(remain / avg) : null;
     const rd = Object.keys(q.read).filter(k => q.read[k]).length, hf = Object.keys(q.hifz).filter(k => q.hifz[k]).length;
     const hfAy = Object.keys(q.ah).length;
     const j = juzOf(q.page);
@@ -883,13 +889,13 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
       '<div class="juz">' + JUZ.map((s, i) => '<i class="' + (q.page > (JUZ[i + 1] || PAGES + 1) - 1 ? 'done' : (i + 1 === j ? 'cur' : '')) + '" title="Juz ' + (i + 1) + ' (page ' + s + ')">' + (i + 1) + '</i>').join('') + '</div>' +
       '<div class="row"><span class="mu sm">Move bookmark to page</span><input id="bmIn" inputmode="numeric" style="max-width:110px" placeholder="' + q.page + '"><button id="bmSet">Set</button></div></div>' +
       '<div class="grid g2">' +
-      '<div class="card"><h2><span>🎯 Khatam forecast</span></h2><div class="sm" style="margin-bottom:8px">You are at ' + placeText() + '</div><div class="sm mu">Your pace (14 days)</div><div style="font-size:1.4rem;font-weight:800">' + avg.toFixed(avg < 1 ? 2 : 1) + ' pages/day</div>' +
+      '<div class="card"><h2><span>🎯 Khatam forecast</span></h2><div class="sm" style="margin-bottom:8px">You are at ' + placeText() + '</div><div class="sm mu">Your pace (14 days)</div><div style="font-size:1.4rem;font-weight:800">' + Math.round(avg) + ' ayahs/day</div>' +
       '<div class="sm" style="margin:6px 0">' + (eta ? 'Finish in <b>' + eta + ' days</b> · ' + new Date(Date.now() + eta * DAY).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Log some reading to see your finish date.') + '</div>' +
       '<div class="row"><span class="mu sm">I want to finish in</span><input id="planDays" inputmode="numeric" style="max-width:80px" placeholder="30"><span class="mu sm">days</span><button id="planGo">Plan</button></div><div class="sm" id="planOut"></div></div></div>' +
       '<div class="card"><h2><span>🧠 Memorized</span><small>' + fmt(hfAy) + ' of 6,236 ayahs · ' + hf + ' surahs</small></h2><div class="bar gold" style="margin:8px 0"><i style="width:' + (hfAy / 6236 * 100).toFixed(1) + '%"></i></div><div class="sm mu">Tap “🧠 I memorized this ayah” in any surah. It counts on today’s date.</div></div>' +
       ((q.ayLog || []).length ? '<div class="card"><h2><span>🔢 Ayah log</span><small>latest 8</small></h2><div class="log">' + q.ayLog.slice().reverse().slice(0, 8).map(e => '<div><span>📗</span><span><b>' + e.n + ' ayah' + (e.n === 1 ? '' : 's') + '</b>' + (e.fromKey ? ' · ' + esc(ref(e.fromKey)) + ' → ' + esc(ref(e.to)) : e.to ? ' · up to ' + esc(ref(e.to)) : '') + (e.note ? ' · ' + esc(e.note) : '') + '<small>' + new Date(e.at).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '</small></span></div>').join('') + '</div></div>' : '') +
       '<div class="card"><h2><span>🧾 Reading log</span><small>latest 12</small></h2><div class="log">' +
-      (q.log.length ? q.log.slice().reverse().slice(0, 12).map(e => '<div><span>📖</span><span><b>' + e.pages + ' page' + (e.pages === 1 ? '' : 's') + '</b>' + (e.note ? ' · ' + esc(e.note) : '') + '<small>' + new Date(e.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + (e.manual ? ' · added manually' : ' · from p.' + e.from) + '</small></span><b class="r">+' + e.pages + '</b></div>').join('') : '<div class="mu sm">Nothing logged yet.</div>') + '</div></div>' +
+      ((q.ayLog || []).length ? (q.ayLog || []).slice().reverse().slice(0, 12).map(e => '<div><span>📖</span><span><b>' + e.n + ' ayah' + (e.n === 1 ? '' : 's') + '</b>' + (e.fromKey ? ' · ' + esc(ref(e.fromKey)) + ' → ' + esc(ref(e.to)) : e.to ? ' · up to ' + esc(ref(e.to)) : '') + '<small>' + new Date(e.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '</small></span><b class="r">+' + e.n + '</b></div>').join('') : '<div class="mu sm">Nothing logged yet.</div>') + '</div></div>' +
       '<div class="card"><h2><span>🕌 Surahs</span><small>' + (surMode === 'read' ? rd + '/114 read' : hf + '/114 memorized · ' + fmt(hfAy) + '/6,236 ayahs') + '</small></h2>' +
       '<div class="seg" style="margin-bottom:10px"><button data-sm="read" class="' + (surMode === 'read' ? 'on' : '') + '">Read</button><button data-sm="hifz" class="' + (surMode === 'hifz' ? 'on' : '') + '">Memorized</button></div>' +
       '<div class="sur">' + SURAHS.map((s, i) => { const n = i + 1, on = (surMode === 'read' ? q.read : q.hifz)[n]; return '<button data-su="' + n + '" class="' + (on ? 'on' + (surMode === 'hifz' ? ' h' : '') : '') + '"><em>' + n + '</em><span>' + esc(s[0]) + '<br><small class="mu">' + s[1] + ' ayahs</small></span></button>'; }).join('') + '</div></div>';
@@ -927,13 +933,12 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   const addD = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
   const wkStart = (d) => addD(d, -((d.getDay() + 6) % 7));
   const compact = (n) => n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : n < 10 && n % 1 ? String(Math.round(n * 10) / 10) : String(Math.round(n));
-  const pgf = (n) => n > 0 && n < 0.05 ? '<0.1' : String(Math.round(n * 10) / 10);
+  const pgf = (n) => String(Math.round(n));
   const longDate = (d) => d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   function dayMap() {
     const m = {}, g = (k) => m[k] || (m[k] = { p: 0, a: 0, d: 0, h: 0, m: 0, mp: 0 });
-    const rm = readMap(); Object.keys(rm).forEach((k) => { g(k).p = Math.round(rm[k] * 100) / 100; });
-    const pm = memPg(); Object.keys(pm).forEach((k) => { g(k).mp = Math.round(pm[k] * 100) / 100; });
-    (D.quran.ayLog || []).forEach((e) => { g(dk(e.at)).a += e.n; });
+    const rm = readMap(); Object.keys(rm).forEach((k) => { g(k).p = Math.round(rm[k]); });
+        (D.quran.ayLog || []).forEach((e) => { g(dk(e.at)).a += e.n; });
     Object.keys(D.dhikr.counts).forEach((k) => { g(k).d = dhikrOn(k); });
     Object.keys(D.check.days).forEach((k) => { const n = habitsOn(k); if (n) g(k).h = n; });
     const mm = memMap(); Object.keys(mm).forEach((k) => { g(k).m = mm[k]; });
@@ -945,7 +950,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     return { p: Math.round(p * 100) / 100, a: ay, d: d, h: h, m: mm, act: act };
   }
   function lvl(r) {
-    const s = r.p / Math.max(1, D.settings.pageGoal) + r.d / Math.max(1, D.settings.dhikrGoal) + r.h / Math.max(1, D.check.items.length) * 0.5 + (r.a && !r.p ? 0.3 : 0) + (r.m || 0) / 20;
+    const s = r.p / Math.max(1, D.settings.ayahGoal) + r.d / Math.max(1, D.settings.dhikrGoal) + r.h / Math.max(1, D.check.items.length) * 0.5 + (r.a && !r.p ? 0.3 : 0) + (r.m || 0) / 20;
     return s <= 0 ? 0 : s < .5 ? 1 : s < 1 ? 2 : s < 1.8 ? 3 : 4;
   }
   function pRange() {
@@ -963,7 +968,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     render();
   }
   function forecast() {
-    const q = D.quran, remain = PAGES - q.page + 1, p7 = avgPages(7), p14 = avgPages(14), p30 = avgPages(30);
+    const q = D.quran, remain = remAy(), p7 = avgPages(7), p14 = avgPages(14), p30 = avgPages(30);
     const paces = [p7, p14, p30].filter((x) => x > 0), main = p14 || p7 || p30, hi = paces.length ? Math.max.apply(null, paces) : 0, lo = paces.length ? Math.min.apply(null, paces) : 0;
     let first = null; q.log.concat(q.ayLog || []).forEach((e) => { const k = dk(e.at); if (first === null || k < first) first = k; });
     const span = first ? Math.min(30, Math.round((keyDate(today()) - keyDate(first)) / DAY) + 1) : 0;
@@ -993,7 +998,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     pts.forEach((p, i) => { if (n <= 31) s += `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.value).toFixed(1)}" r="${i === n - 1 ? 5 : 2.4}" fill="${i === n - 1 ? '#e7c46a' : '#2fbf8f'}"><title>${esc(p.title)}</title></circle>`; });
     const step = Math.max(1, Math.ceil(n / 7));
     pts.forEach((p, i) => { if (i % step === 0 || i === n - 1) s += `<text x="${X(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#9bb0a6">${p.label}</text>`; });
-    return s + `<text x="${W - 8}" y="14" text-anchor="end" font-size="11" font-weight="700" fill="#5fe3b8">${fmt(vals[n - 1])} pages</text></svg>`;
+    return s + `<text x="${W - 8}" y="14" text-anchor="end" font-size="11" font-weight="700" fill="#5fe3b8">${fmt(vals[n - 1])} ayahs</text></svg>`;
   }
   function heatSvg(y, m) {
     const cell = 13, gap = 3, start = wkStart(new Date(y, 0, 1)), end = new Date(y, 11, 31), td = today();
@@ -1005,7 +1010,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
       if (d.getFullYear() !== y) continue;
       const w = Math.floor(i / 7), dow = (d.getDay() + 6) % 7, x = 28 + w * (cell + gap), yy = 18 + dow * (cell + gap), k = dkd(d), r = m[k] || EMPTY;
       if (d.getMonth() !== lastM && d.getDate() <= 7) { lastM = d.getMonth(); s += `<text x="${x}" y="10" font-size="9" fill="#9bb0a6">${MONTHS[d.getMonth()].slice(0, 3)}</text>`; }
-      s += `<rect data-jump="${k}" x="${x}" y="${yy}" width="${cell}" height="${cell}" rx="4" fill="${HEAT[lvl(r)]}"${k === td ? ' stroke="#e58aa0" stroke-width="1.6"' : ''}><title>${k} · ${r.p} pages · ${fmt(r.d)} dhikr</title></rect>`;
+      s += `<rect data-jump="${k}" x="${x}" y="${yy}" width="${cell}" height="${cell}" rx="4" fill="${HEAT[lvl(r)]}"${k === td ? ' stroke="#e58aa0" stroke-width="1.6"' : ''}><title>${k} · ${r.p} ayahs read · ${fmt(r.d)} dhikr</title></rect>`;
     }
     return s + '</svg>';
   }
@@ -1016,15 +1021,15 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     for (let d = new Date(start), i = 0; d <= end; d = addD(d, 1), i++) {
       const w = Math.floor(i / 7), dow = (d.getDay() + 6) % 7, x = 28 + w * (cell + gap), yy = 18 + dow * (cell + gap), k = dkd(d), r = m[k] || EMPTY;
       if (d.getMonth() !== lastM && (d.getDate() <= 7 || i === 0)) { lastM = d.getMonth(); s += `<text x="${x}" y="10" font-size="9" fill="#9bb0a6">${MONTHS[d.getMonth()].slice(0, 3)}</text>`; }
-      s += `<rect data-jump="${k}" x="${x}" y="${yy}" width="${cell}" height="${cell}" rx="4" fill="${HEAT[lvl(r)]}"${k === td ? ' stroke="#e58aa0" stroke-width="1.6"' : ''}><title>${k} · ${r.p} pages · ${fmt(r.d)} dhikr${r.m ? ' · ' + r.m + ' memorized' : ''}</title></rect>`;
+      s += `<rect data-jump="${k}" x="${x}" y="${yy}" width="${cell}" height="${cell}" rx="4" fill="${HEAT[lvl(r)]}"${k === td ? ' stroke="#e58aa0" stroke-width="1.6"' : ''}><title>${k} · ${r.p} ayahs read · ${fmt(r.d)} dhikr${r.m ? ' · ' + r.m + ' memorized' : ''}</title></rect>`;
     }
     return s + '</svg>';
   }
   function cellHtml(d, m, o) {
-    const k = dkd(d), r = m[k] || EMPTY, pct = Math.min(1, r.p / Math.max(1, D.settings.pageGoal)), c = 2 * Math.PI * 15;
+    const k = dkd(d), r = m[k] || EMPTY, pct = Math.min(1, r.p / Math.max(1, D.settings.ayahGoal)), c = 2 * Math.PI * 15;
     const ring = `<svg class="ring" viewBox="0 0 38 38"><circle cx="19" cy="19" r="15" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="3"/>${pct > 0 ? `<circle cx="19" cy="19" r="15" fill="none" stroke="${pct >= 1 ? '#2fbf8f' : '#e7c46a'}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(c * pct).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 19 19)"/>` : ''}</svg>`;
     const dots = (r.d ? '<i style="background:#2fbf8f"></i>' : '') + (r.h ? '<i style="background:#7cc0ff"></i>' : '') + (r.a ? '<i style="background:#e58aa0"></i>' : '') + (r.m ? '<i style="background:#c49bff"></i>' : '');
-    const lines = o.big ? `<span class="ln">${r.p ? '📖 ' + pgf(r.p) + ' pages<br>' : ''}${r.a ? '📗 ' + r.a + ' ayahs<br>' : ''}${r.m ? '🧠 ' + pgf(r.mp) + ' pages · ' + r.m + ' ayahs<br>' : ''}${r.d ? '📿 ' + compact(r.d) + '<br>' : ''}${r.h ? '✅ ' + r.h + '/' + D.check.items.length : ''}</span>` : `<span class="g">${r.p ? compact(r.p) + ' p' : ''}</span>`;
+    const lines = o.big ? `<span class="ln">${r.p ? '📖 ' + r.p + ' ayahs<br>' : ''}${r.m ? '🧠 ' + r.m + ' ayahs<br>' : ''}${r.d ? '📿 ' + compact(r.d) + '<br>' : ''}${r.h ? '✅ ' + r.h + '/' + D.check.items.length : ''}</span>` : `<span class="g">${r.p ? compact(r.p) : ''}</span>`;
     return `<button class="pg-cell${o.out ? ' out' : ''}${k === selDay ? ' sel' : ''}${k === today() ? ' today' : ''}${o.big ? ' big' : ''}" data-day="${k}" title="${k}">${ring}<span class="n">${d.getDate()}</span>${lines}${!o.big && dots ? `<span class="dots">${dots}</span>` : ''}</button>`;
   }
   function viewProg() {
@@ -1034,25 +1039,25 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     const pctDone = Math.round((q.page - 1) / PAGES * 100);
 
     const memN = Object.keys(q.ah).length, hfN = Object.keys(q.hifz).filter((k) => q.hifz[k]).length;
-    const statsRow = `<div class="pg-tiles pg-stats"><div class="pg-tile"><div class="k">Pages read</div><div class="v">${pgf(lifetimePages())}</div><small>${q.khatams} khatam${q.khatams === 1 ? '' : 's'}</small></div><div class="pg-tile"><div class="k">Total dhikr</div><div class="v">${fmt(lifetimeDhikr())}</div><small>all time</small></div><div class="pg-tile"><div class="k">Streak</div><div class="v">${streak()}</div><small>best ${bestStreak()} days</small></div><div class="pg-tile"><div class="k">Pace</div><div class="v">${f0.toFixed(1)}</div><small>pages/day · 14 days</small></div><div class="pg-tile"><div class="k">Memorized</div><div class="v">${fmt(memN)}</div><small>ayahs · ${hfN} surah${hfN === 1 ? '' : 's'}</small></div></div>`;
-    const heat20 = `<div class="card"><h2><span>🟩 Last 20 weeks</span><small>pages + dhikr + memorizing vs your goals</small></h2><div class="pg-heat">${heatRoll(m, 20)}</div></div>`;
-    const hero = `<div class="card pg-hero"><div class="pg-kick">Your journey</div><div class="pg-row"><div style="min-width:0"><div class="pg-big">${pgf(lifetimePages())}</div><div class="pg-delta"><span class="pg-pill${delta < 0 ? ' neg' : ''}">${delta >= 0 ? '+' : '−'}${pgf(Math.abs(delta))} pages vs last week</span><span>pages read · ${q.khatams} khatam${q.khatams === 1 ? '' : 's'} done</span></div></div><div>${ring((q.page - 1) / PAGES, '#e7c46a', 96, pctDone + '%')}</div></div>` +
-      `<div class="pg-trio"><div><div class="k">This week</div><div class="v g">${wk.p} pages</div></div><div><div class="k">This month</div><div class="v">${mo.p} pages</div></div><div><div class="k">Dhikr this week</div><div class="v p">${fmt(wk.d)}</div></div><div><div class="k">Memorized</div><div class="v">${fmt(Object.keys(q.ah).length)} ayahs</div></div></div>` +
-      `<div style="margin-top:16px"><div class="bar gold" style="height:9px"><i style="width:${Math.min(100, tr.p / Math.max(1, s.pageGoal) * 100)}%"></i></div><div class="sm mu" style="display:flex;justify-content:space-between;margin-top:6px"><span>Today ${tr.p}/${s.pageGoal} pages</span><span>${tr.p >= s.pageGoal ? 'Goal reached 🎉' : (s.pageGoal - tr.p) + ' to go'}</span></div></div></div>`;
+    const statsRow = `<div class="pg-tiles pg-stats"><div class="pg-tile"><div class="k">Ayahs read</div><div class="v">${fmt(lifetimePages())}</div><small>${q.khatams} khatam${q.khatams === 1 ? '' : 's'}</small></div><div class="pg-tile"><div class="k">Total dhikr</div><div class="v">${fmt(lifetimeDhikr())}</div><small>all time</small></div><div class="pg-tile"><div class="k">Streak</div><div class="v">${streak()}</div><small>best ${bestStreak()} days</small></div><div class="pg-tile"><div class="k">Pace</div><div class="v">${Math.round(f0)}</div><small>ayahs/day · 14 days</small></div><div class="pg-tile"><div class="k">Memorized</div><div class="v">${fmt(memN)}</div><small>ayahs · ${hfN} surah${hfN === 1 ? '' : 's'}</small></div></div>`;
+    const heat20 = `<div class="card"><h2><span>🟩 Last 20 weeks</span><small>ayahs + dhikr + memorizing vs your goals</small></h2><div class="pg-heat">${heatRoll(m, 20)}</div></div>`;
+    const hero = `<div class="card pg-hero"><div class="pg-kick">Your journey</div><div class="pg-row"><div style="min-width:0"><div class="pg-big">${fmt(lifetimePages())}</div><div class="pg-delta"><span class="pg-pill${delta < 0 ? ' neg' : ''}">${delta >= 0 ? '+' : '−'}${pgf(Math.abs(delta))} ayahs vs last week</span><span>ayahs read · ${q.khatams} khatam${q.khatams === 1 ? '' : 's'} done</span></div></div><div>${ring((q.page - 1) / PAGES, '#e7c46a', 96, pctDone + '%')}</div></div>` +
+      `<div class="pg-trio"><div><div class="k">This week</div><div class="v g">${wk.p} ayahs</div></div><div><div class="k">This month</div><div class="v">${mo.p} ayahs</div></div><div><div class="k">Dhikr this week</div><div class="v p">${fmt(wk.d)}</div></div><div><div class="k">Memorized</div><div class="v">${fmt(Object.keys(q.ah).length)} ayahs</div></div></div>` +
+      `<div style="margin-top:16px"><div class="bar gold" style="height:9px"><i style="width:${Math.min(100, tr.p / Math.max(1, s.ayahGoal) * 100)}%"></i></div><div class="sm mu" style="display:flex;justify-content:space-between;margin-top:6px"><span>Today ${tr.p}/${s.ayahGoal} ayahs</span><span>${tr.p >= s.ayahGoal ? 'Goal reached 🎉' : (s.ayahGoal - tr.p) + ' to go'}</span></div></div></div>`;
 
-    const rings = [[tr.p / Math.max(1, s.pageGoal), '#e7c46a', 'Quran', tr.p + '/' + s.pageGoal], [tr.d / Math.max(1, s.dhikrGoal), '#2fbf8f', 'Dhikr', Math.min(100, Math.round(tr.d / Math.max(1, s.dhikrGoal) * 100)) + '%'], [items.length ? tr.h / items.length : 0, '#7cc0ff', 'Habits', tr.h + '/' + items.length], [memN / 6236, '#c49bff', 'Memorized', '+' + tr.m]];
+    const rings = [[tr.p / Math.max(1, s.ayahGoal), '#e7c46a', 'Quran', tr.p + '/' + s.ayahGoal], [tr.d / Math.max(1, s.dhikrGoal), '#2fbf8f', 'Dhikr', Math.min(100, Math.round(tr.d / Math.max(1, s.dhikrGoal) * 100)) + '%'], [items.length ? tr.h / items.length : 0, '#7cc0ff', 'Habits', tr.h + '/' + items.length], [memN / 6236, '#c49bff', 'Memorized', '+' + tr.m]];
     const today_ = `<div class="card"><h2><span>🌙 Today</span><small>${longDate(t0)}</small></h2><div class="pg-row" style="justify-content:space-around;margin:14px 0">${rings.map((r) => `<div style="text-align:center">${ring(r[0], r[1], 76, r[3])}<div class="sm mu" style="margin-top:6px">${r[2]}</div></div>`).join('')}</div><div class="sm" style="text-align:center">🔥 <b>${streak()}</b> day streak · best ${bestStreak()} · ${tr.a} ayahs today</div></div>`;
 
     const A = [];
     if (f.span < 3) A.push(['w', `Only ${Math.max(1, f.span)} day(s) of reading logged, so treat this as rough. It gets reliable after about a week.`]);
-    if (f.p7 > 0 && f.p30 > 0 && f.p7 > f.p30 * 1.15) A.push(['ok', `You are speeding up: ${f.p7.toFixed(1)} pages/day this week vs ${f.p30.toFixed(1)} over 30 days.`]);
-    else if (f.p7 > 0 && f.p30 > 0 && f.p7 < f.p30 * 0.85) A.push(['w', `You are slowing down: ${f.p7.toFixed(1)} pages/day this week vs ${f.p30.toFixed(1)} over 30 days.`]);
-    if (s.pageGoal > 0) A.push(['', `At your goal of ${s.pageGoal} pages/day you would finish in ${Math.ceil(f.remain / s.pageGoal)} days.`]);
+    if (f.p7 > 0 && f.p30 > 0 && f.p7 > f.p30 * 1.15) A.push(['ok', `You are speeding up: ${Math.round(f.p7)} ayahs/day this week vs ${Math.round(f.p30)} over 30 days.`]);
+    else if (f.p7 > 0 && f.p30 > 0 && f.p7 < f.p30 * 0.85) A.push(['w', `You are slowing down: ${Math.round(f.p7)} ayahs/day this week vs ${Math.round(f.p30)} over 30 days.`]);
+    if (s.ayahGoal > 0) A.push(['', `At your goal of ${s.ayahGoal} ayahs/day you would finish in ${Math.ceil(f.remain / s.ayahGoal)} days.`]);
     if (!fin) A.push(['', 'Log some reading and a finish date will appear here.']);
     const range = fin && isFinite(f.etaOpt) && isFinite(f.etaCons) && Math.ceil(f.etaOpt) !== Math.ceil(f.etaCons) ? `Range ${Math.max(1, Math.ceil(f.etaOpt))} to ${Math.ceil(f.etaCons)} days` : '';
     const eta = `<div class="card"><div class="pg-eta-head"><div><div class="pg-kick">Khatam forecast</div><div style="font-weight:800;margin-top:4px">${placeText()}</div></div><span class="pg-conf ${f.conf}">${{ high: 'High confidence', mid: 'Medium confidence', low: 'Low confidence' }[f.conf]}</span></div>` +
       `<div class="pg-eta-grid"><div class="pg-eta-main">${ring((q.page - 1) / PAGES, '#c49bff', 96, pctDone + '%')}<div><div class="pg-eta-big">${fin ? Math.max(1, Math.ceil(f.eta)) + (Math.ceil(f.eta) <= 1 ? ' day' : ' days') : '–'}</div><div class="sm">${fin ? 'around ' + dateIn(f.eta) : 'no pace yet'}</div><div class="sm mu">${range}</div></div></div>` +
-      `<div class="pg-eta-nums"><div><span>Pages left</span><b>${fmt(f.remain)}</b></div><div><span>Pace (14 days)</span><b>${f.p14.toFixed(1)}/day</b></div><div><span>Last 7 days</span><b>${f.p7.toFixed(1)}/day</b></div><div><span>Last 30 days</span><b>${f.p30.toFixed(1)}/day</b></div></div></div>` +
+      `<div class="pg-eta-nums"><div><span>Ayahs left</span><b>${fmt(f.remain)}</b></div><div><span>Pace (14 days)</span><b>${Math.round(f.p14)}/day</b></div><div><span>Last 7 days</span><b>${Math.round(f.p7)}/day</b></div><div><span>Last 30 days</span><b>${Math.round(f.p30)}/day</b></div></div></div>` +
       `<div class="pg-run"><div class="trk"><div class="fl" style="width:${(q.page - 1) / PAGES * 100}%"></div></div><div class="pg-runl"><span>Page ${q.page}</span><span>${fin ? 'Khatam · ' + dateIn(f.eta) : 'Khatam'}</span></div></div>` +
       `<ul class="pg-assess">${A.map((x) => `<li class="${x[0]}"><i></i><span>${x[1]}</span></li>`).join('')}</ul>` +
       `<div class="row"><span class="mu sm">I want to finish in</span><input id="pgPlanDays" inputmode="numeric" style="max-width:80px;min-width:60px" placeholder="30"><span class="mu sm">days</span><button id="pgPlanGo">Plan</button></div><div class="sm" id="pgPlanOut"></div></div>`;
@@ -1068,36 +1073,36 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
       for (let i = 0; i < 7; i++) cal += cellHtml(addD(R.a, i), m, { big: true });
       cal += '</div>';
     } else if (pView === 'day') {
-      const hrs = new Array(24).fill(0); q.log.forEach((e) => { if (!e.manual && dk(e.at) === dkd(R.a)) hrs[new Date(e.at).getHours()] += e.pages; });
+      const hrs = new Array(24).fill(0); (q.ayLog || []).forEach((e) => { if (dk(e.at) === dkd(R.a)) hrs[new Date(e.at).getHours()] += e.n; });
       const any = hrs.some((v) => v > 0);
-      cal = `<div class="pg-chart">${barsSvg(hrs.map((v, hh) => ({ value: v, label: hh + 'h', title: hh + ':00 · ' + v + ' pages' })), { id: 'gH', c1: '#5fe3b8', c2: '#17785a' })}</div><div class="sm mu" style="margin-top:6px">${any ? 'Pages you logged, hour by hour.' : 'No timed reading logged this day. Manual entries have no time.'}</div>`;
+      cal = `<div class="pg-chart">${barsSvg(hrs.map((v, hh) => ({ value: v, label: hh + 'h', title: hh + ':00 · ' + v + ' ayahs' })), { id: 'gH', c1: '#5fe3b8', c2: '#17785a' })}</div><div class="sm mu" style="margin-top:6px">${any ? 'Ayahs you read, hour by hour.' : 'No reading logged this day.'}</div>`;
     } else {
       const y = R.a.getFullYear();
       cal = `<div class="pg-heat">${heatSvg(y, m)}</div><div class="pg-months">`;
-      for (let mi = 0; mi < 12; mi++) { const st = stats(m, new Date(y, mi, 1), new Date(y, mi + 1, 0)); cal += `<button class="pg-month" data-gom="${y}-${mi}"><span class="m">${MONTHS[mi].slice(0, 3)}</span><span class="a">${st.p ? st.p + ' pages' : '–'}</span><small>${st.act} active day${st.act === 1 ? '' : 's'}</small></button>`; }
+      for (let mi = 0; mi < 12; mi++) { const st = stats(m, new Date(y, mi, 1), new Date(y, mi + 1, 0)); cal += `<button class="pg-month" data-gom="${y}-${mi}"><span class="m">${MONTHS[mi].slice(0, 3)}</span><span class="a">${st.p ? st.p + ' ayahs' : '–'}</span><small>${st.act} active day${st.act === 1 ? '' : 's'}</small></button>`; }
       cal += '</div>';
     }
     const calCard = `<div class="card"><div class="pg-head"><h2><span>📅 Calendar</span></h2><div class="pg-views">${['day', 'week', 'month', 'year'].map((v) => `<button data-view="${v}" class="${pView === v ? 'on' : ''}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div><div class="pg-nav"><button id="pgPrev">‹</button><span class="lbl">${R.label}</span><button id="pgNext">›</button><button id="pgToday">Today</button></div></div>${cal}` +
-      `<div class="pg-legend"><span><i style="background:#e7c46a"></i>Pages (ring fills at your daily goal)</span><span><i style="background:#2fbf8f"></i>Dhikr</span><span><i style="background:#7cc0ff"></i>Habits</span><span><i style="background:#e58aa0"></i>Ayahs</span><span><i style="background:#c49bff"></i>Memorized</span></div></div>`;
+      `<div class="pg-legend"><span><i style="background:#e7c46a"></i>Ayahs read (ring fills at your daily goal)</span><span><i style="background:#2fbf8f"></i>Dhikr</span><span><i style="background:#7cc0ff"></i>Habits</span><span><i style="background:#e58aa0"></i>Streak</span><span><i style="background:#c49bff"></i>Memorized</span></div></div>`;
 
     const keys = Object.keys(m).sort(), cumAt = (k) => { let t = 0; for (const x of keys) { if (x > k) break; t += m[x].p; } return t; };
     const bars = [], dbars = [], pts = [];
     if (pView === 'year') {
       const y = R.a.getFullYear();
-      for (let mi = 0; mi < 12; mi++) { const a = new Date(y, mi, 1), b = new Date(y, mi + 1, 0), st = stats(m, a, b), nm = MONTHS[mi]; bars.push({ value: st.p, label: nm.slice(0, 3), title: nm + ' · ' + st.p + ' pages' }); dbars.push({ value: st.d, label: nm.slice(0, 3), title: nm + ' · ' + fmt(st.d) + ' dhikr' }); if (dkd(a) <= td) pts.push({ value: cumAt(dkd(b)), label: nm.slice(0, 3), title: nm + ' · ' + cumAt(dkd(b)) + ' pages in total' }); }
+      for (let mi = 0; mi < 12; mi++) { const a = new Date(y, mi, 1), b = new Date(y, mi + 1, 0), st = stats(m, a, b), nm = MONTHS[mi]; bars.push({ value: st.p, label: nm.slice(0, 3), title: nm + ' · ' + st.p + ' ayahs' }); dbars.push({ value: st.d, label: nm.slice(0, 3), title: nm + ' · ' + fmt(st.d) + ' dhikr' }); if (dkd(a) <= td) pts.push({ value: cumAt(dkd(b)), label: nm.slice(0, 3), title: nm + ' · ' + cumAt(dkd(b)) + ' ayahs in total' }); }
     } else {
       const a = cMode === '14' ? addD(t0, -13) : pView === 'day' ? addD(R.a, -13) : R.a, bEnd = cMode === '14' ? t0 : R.b;
-      for (let d = new Date(a); d <= bEnd; d = addD(d, 1)) { const k = dkd(d), r = m[k] || EMPTY, lbl = pView === 'week' && cMode !== '14' ? DOWS[(d.getDay() + 6) % 7] : String(d.getDate()), mk = k === td; bars.push({ value: r.p, label: lbl, mark: mk, title: k + ' · ' + r.p + ' pages' }); dbars.push({ value: r.d, label: lbl, mark: mk, title: k + ' · ' + fmt(r.d) + ' dhikr' }); if (k <= td) pts.push({ value: cumAt(k), label: lbl, title: k + ' · ' + cumAt(k) + ' pages in total' }); }
+      for (let d = new Date(a); d <= bEnd; d = addD(d, 1)) { const k = dkd(d), r = m[k] || EMPTY, lbl = pView === 'week' && cMode !== '14' ? DOWS[(d.getDay() + 6) % 7] : String(d.getDate()), mk = k === td; bars.push({ value: r.p, label: lbl, mark: mk, title: k + ' · ' + r.p + ' ayahs' }); dbars.push({ value: r.d, label: lbl, mark: mk, title: k + ' · ' + fmt(r.d) + ' dhikr' }); if (k <= td) pts.push({ value: cumAt(k), label: lbl, title: k + ' · ' + cumAt(k) + ' ayahs in total' }); }
     }
     const per = pView === 'year' ? 'month' : 'day';
-    const charts = (pView === 'year' ? '' : `<div class="seg" style="margin-bottom:10px;width:max-content"><button data-cm="14" class="${cMode === '14' ? 'on' : ''}">Last 14 days</button><button data-cm="per" class="${cMode === 'per' ? 'on' : ''}">This ${pView}</button></div>`) + `<div class="grid g2"><div class="card pg-chart"><h2><span>📖 Pages per ${per}</span></h2>${barsSvg(bars, { id: 'gP', c1: '#f3d98a', c2: '#e7a94a' })}</div><div class="card pg-chart"><h2><span>📿 Dhikr per ${per}</span></h2>${barsSvg(dbars, { id: 'gD', c1: '#5fe3b8', c2: '#17785a' })}</div></div><div class="card pg-chart"><h2><span>📈 Total pages read</span></h2>${pts.length ? areaSvg(pts) : '<div class="sm mu">Nothing yet for this period.</div>'}</div>`;
+    const charts = (pView === 'year' ? '' : `<div class="seg" style="margin-bottom:10px;width:max-content"><button data-cm="14" class="${cMode === '14' ? 'on' : ''}">Last 14 days</button><button data-cm="per" class="${cMode === 'per' ? 'on' : ''}">This ${pView}</button></div>`) + `<div class="grid g2"><div class="card pg-chart"><h2><span>📖 Ayahs per ${per}</span></h2>${barsSvg(bars, { id: 'gP', c1: '#f3d98a', c2: '#e7a94a' })}</div><div class="card pg-chart"><h2><span>📿 Dhikr per ${per}</span></h2>${barsSvg(dbars, { id: 'gD', c1: '#5fe3b8', c2: '#17785a' })}</div></div><div class="card pg-chart"><h2><span>📈 Total ayahs read</span></h2>${pts.length ? areaSvg(pts) : '<div class="sm mu">Nothing yet for this period.</div>'}</div>`;
 
     const r = m[selDay] || EMPTY, dd = dhikrOnBy(selDay), ent = q.log.filter((e) => dk(e.at) === selDay), ays = (q.ayLog || []).filter((e) => dk(e.at) === selDay), ck = D.check.days[selDay] || {}, act = D.dhikr.list.find((x) => x.id === D.dhikr.active) || D.dhikr.list[0];
-    const dayCard = `<div class="card"><h2><span>🗓 ${longDate(keyDate(selDay))}</span><small>read ${pgf(r.p)} pages · memorized ${pgf(r.mp)} pages</small></h2><div class="pg-tiles"><div class="pg-tile"><div class="k">Pages read</div><div class="v">${pgf(r.p)}</div><small>${r.a} ayahs</small>${rangeLines(readRanges(selDay))}</div><div class="pg-tile"><div class="k">Pages memorized</div><div class="v" style="color:#c49bff">${pgf(r.mp)}</div><small>${r.m} ayahs</small>${rangeLines(memRanges(selDay))}</div><div class="pg-tile"><div class="k">Dhikr</div><div class="v">${fmt(r.d)}</div></div><div class="pg-tile"><div class="k">Habits</div><div class="v">${r.h}/${items.length}</div></div></div>` +
+    const dayCard = `<div class="card"><h2><span>🗓 ${longDate(keyDate(selDay))}</span><small>read ${r.p} ayahs · memorized ${r.m} ayahs</small></h2><div class="pg-tiles"><div class="pg-tile"><div class="k">Ayahs read</div><div class="v">${r.p}</div>${rangeLines(readRanges(selDay))}</div><div class="pg-tile"><div class="k">Ayahs memorized</div><div class="v" style="color:#c49bff">${r.m}</div>${rangeLines(memRanges(selDay))}</div><div class="pg-tile"><div class="k">Dhikr</div><div class="v">${fmt(r.d)}</div></div><div class="pg-tile"><div class="k">Habits</div><div class="v">${r.h}/${items.length}</div></div></div>` +
       (Object.keys(dd).length ? `<div class="sm" style="margin-bottom:6px">${D.dhikr.list.filter((x) => dd[x.id]).map((x) => esc(x.name) + ' <b>' + fmt(dd[x.id]) + '</b>').join(' · ')}</div>` : '') +
-      (ent.length || ays.length || r.m ? `<div class="log">${ent.map((e) => `<div><span>📖</span><span><b>${e.pages} pages</b>${e.note ? ' · ' + esc(e.note) : ''}<small>${new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span></div>`).join('')}${ays.map((e) => `<div><span>📗</span><span><b>${e.n} ayah${e.n === 1 ? '' : 's'}</b>${e.sur ? ' · surah marked read' : ''}${e.fromKey ? ' · ' + esc(ref(e.fromKey)) + ' → ' + esc(ref(e.to)) : e.to ? ' · up to ' + esc(ref(e.to)) : ''}<small>${new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span></div>`).join('')}${memRanges(selDay).map((x) => `<div><span>🧠</span><span><b>${x.n} ayah${x.n === 1 ? '' : 's'} memorized</b> · ${esc(ref(x.from))}${x.n > 1 ? ' → ' + esc(ref(x.to)) : ''}</span></div>`).join('')}</div>` : '') +
+      (ent.length || ays.length || r.m ? `<div class="log">${ent.map((e) => `<div><span>📖</span><span><b>${Math.round(e.pages * 10)} ayahs (older entry)</b>${e.note ? ' · ' + esc(e.note) : ''}<small>${new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span></div>`).join('')}${ays.map((e) => `<div><span>📗</span><span><b>${e.n} ayah${e.n === 1 ? '' : 's'}</b>${e.sur ? ' · surah marked read' : ''}${e.fromKey ? ' · ' + esc(ref(e.fromKey)) + ' → ' + esc(ref(e.to)) : e.to ? ' · up to ' + esc(ref(e.to)) : ''}<small>${new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small></span></div>`).join('')}${memRanges(selDay).map((x) => `<div><span>🧠</span><span><b>${x.n} ayah${x.n === 1 ? '' : 's'} memorized</b> · ${esc(ref(x.from))}${x.n > 1 ? ' → ' + esc(ref(x.to)) : ''}</span></div>`).join('')}</div>` : '') +
       (items.length ? `<div class="sm mu" style="margin:10px 0 4px">✅ Habits · ${r.h}/${items.length}${selDay < td ? ' · tick to fix a past day' : ''}</div>` + items.map((i) => `<label class="chk${ck[i.id] ? ' done' : ''}"><input type="checkbox" data-ckd="${i.id}"${ck[i.id] ? ' checked' : ''}${selDay > td ? ' disabled' : ''}><span>${esc(i.label)}</span></label>`).join('') : '') +
-      `<div class="sm mu" style="margin-top:10px">Pages and ayahs come from what you read and memorize in the Quran tab.</div></div>`;
+      `<div class="sm mu" style="margin-top:10px">Ayahs come from what you read and memorize in the Quran tab.</div></div>`;
 
     $('#p_prog').innerHTML = `<div class="pg-wrap">${statsRow}<div class="pg-top">${hero}${today_}</div>${goalsHtml(true)}${eta}${calCard}${heat20}${charts}${dayCard}</div>`;
   }
@@ -1140,7 +1145,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     if ((x = b('[data-day]'))) { selDay = x.dataset.day; if (pView === 'day' || pView === 'week') calMonth = keyDate(selDay); render(); return; }
     if (b('#pgPlanGo')) { const dn = Math.floor(+$('#pgPlanDays').value); if (dn > 0) $('#pgPlanOut').innerHTML = planHtml(dn); return; }
     if ((x = b('[data-mkgoal]'))) { newGoal('khatam', +x.dataset.mkgoal); banner('Goal saved', 'Finish the Quran in ' + x.dataset.mkgoal + ' days'); render(); return; }
-    if ((x = b('[data-usedaily]'))) { D.settings.pageGoal = Math.max(1, +x.dataset.usedaily); save(); banner('Daily goal updated', D.settings.pageGoal + ' pages a day'); render(); return; }
+    if ((x = b('[data-usedaily]'))) { D.settings.ayahGoal = Math.max(1, +x.dataset.usedaily); save(); banner('Daily goal updated', D.settings.ayahGoal + ' ayahs a day'); render(); return; }
     if (b('#gAdd')) {
       const days = Math.floor(+$('#gDays').value), t = gDraft.type; gDraft.days = $('#gDays').value; if ($('#gN')) gDraft.n = $('#gN').value;
       if (!(days >= 1)) { $('#gDays').style.borderColor = '#f87171'; return; }
@@ -1185,7 +1190,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
   function openSettings() {
     const s = D.settings, r = s.remind;
     $('#mcard').innerHTML = '<h2 style="margin-top:0">⚙️ Settings</h2>' +
-      '<div class="row"><label style="flex:1">Daily Quran goal (pages)</label><input id="sPg" inputmode="numeric" style="max-width:90px" value="' + s.pageGoal + '"></div>' +
+      '<div class="row"><label style="flex:1">Daily Quran goal (ayahs)</label><input id="sPg" inputmode="numeric" style="max-width:90px" value="' + s.ayahGoal + '"></div>' +
       '<div class="row"><label style="flex:1">Daily dhikr goal</label><input id="sDh" inputmode="numeric" style="max-width:90px" value="' + s.dhikrGoal + '"></div>' +
       '<label class="chk"><input type="checkbox" id="sHap"' + (s.haptics ? ' checked' : '') + '><span>Vibrate on tap (phones)</span></label>' +
       '<label class="chk"><input type="checkbox" id="sRem"' + (r.on ? ' checked' : '') + '><span>Daily reminders (while this page is open)</span></label>' +
@@ -1195,7 +1200,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     $('#modal').classList.add('on');
     $('#sCancel').onclick = () => $('#modal').classList.remove('on');
     $('#sSave').onclick = () => {
-      s.pageGoal = Math.max(1, Math.floor(+$('#sPg').value) || 5); s.dhikrGoal = Math.max(1, Math.floor(+$('#sDh').value) || 300);
+      s.ayahGoal = Math.max(1, Math.floor(+$('#sPg').value) || 20); s.dhikrGoal = Math.max(1, Math.floor(+$('#sDh').value) || 300);
       s.haptics = $('#sHap').checked; r.on = $('#sRem').checked; r.times = [$('#sT1').value, $('#sT2').value].filter(Boolean);
       if (r.on && 'Notification' in window && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (e) {} }
       save(); $('#modal').classList.remove('on'); render();
@@ -1329,7 +1334,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid rgba(231,196,106,.6)}
     r.times.forEach(t => {
       const id = k + t; if (t !== hm || r.fired[id]) return;
       r.fired[id] = true; Object.keys(r.fired).forEach(x => { if (x.slice(0, 10) !== k) delete r.fired[x]; }); save();
-      const msg = 'Time for your Quran reading and dhikr. ' + pagesOn(k) + '/' + D.settings.pageGoal + ' pages today.';
+      const msg = 'Time for your Quran reading and dhikr. ' + pagesOn(k) + '/' + D.settings.ayahGoal + ' ayahs today.';
       banner('🌙 Reminder', msg);
       if ('Notification' in window && Notification.permission === 'granted') { try { new Notification('Quran & Dhikr', { body: msg }); } catch (e) {} }
     });
